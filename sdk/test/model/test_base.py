@@ -312,6 +312,45 @@ class ReferableTest(unittest.TestCase):
         )
         self.assertIs(example_relel.parent, example_submodel)
 
+    def test_update_from_submodel_element_list_item(self):
+        # Children of a SubmodelElementList carry an internal id_short. Updating one from an object without id_short
+        # (e.g. a deserialized request body) must keep it instead of raising Constraint AASd-117.
+        se_list = model.SubmodelElementList(
+            "ExampleList",
+            model.Property,
+            value_type_list_element=model.datatypes.String,
+            value=[model.Property(None, model.datatypes.String, "old")],
+        )
+        item = se_list.value[0]
+        internal_id_short = item.id_short
+
+        new_item = model.Property(None, model.datatypes.String, "new", category="PARAMETER")
+        item.update_from(new_item)
+
+        self.assertEqual("new", item.value)
+        self.assertEqual("PARAMETER", item.category)
+        self.assertEqual(internal_id_short, item.id_short)
+        self.assertIs(se_list, item.parent)
+        self.assertEqual([item], list(se_list.value))
+        self.assertEqual("ExampleList[0]", item.get_id_short_path())
+
+    def test_update_from_submodel_element_list_item_keeps_order(self):
+        # Updating a list item (including its semantic_id) must not move it within the SubmodelElementList.
+        semantic_id = model.ExternalReference((model.Key(model.KeyTypes.GLOBAL_REFERENCE, "urn:x:item"),))
+        se_list = model.SubmodelElementList(
+            "ExampleList",
+            model.Property,
+            value_type_list_element=model.datatypes.String,
+            value=[model.Property(None, model.datatypes.String, v, semantic_id=semantic_id) for v in "abc"],
+        )
+        first = se_list.value[0]
+
+        first.update_from(model.Property(None, model.datatypes.String, "A", semantic_id=semantic_id))
+
+        self.assertEqual(["A", "b", "c"], [p.value for p in se_list.value])
+        self.assertIs(first, se_list.value[0])
+        self.assertEqual("ExampleList[0]", first.get_id_short_path())
+
     def test_update_commit_qualifier_extension_semantic_id(self):
         submodel = model.Submodel("https://example.org/Test_Submodel")
         qualifier = model.Qualifier("test", model.datatypes.String)
