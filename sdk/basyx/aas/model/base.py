@@ -977,6 +977,13 @@ class Referable(HasExtension, metaclass=abc.ABCMeta):
 
         :param other: The object to update from
         """
+        from .submodel import SubmodelElementList
+
+        # Children of a SubmodelElementList must not have an id_short (Constraint AASd-120). The list assigns them an
+        # internal placeholder id_short instead, which must be kept: `other` (e.g. a deserialized request body) has
+        # none, and unsetting it while the element is contained in the list violates Constraint AASd-117.
+        is_list_item = isinstance(self.parent, SubmodelElementList)
+
         for name in dir(other):
             # Skip private and protected attributes
             if name.startswith("_"):
@@ -984,6 +991,10 @@ class Referable(HasExtension, metaclass=abc.ABCMeta):
 
             # Do not update 'parent', 'namespace_element_sets'
             if name in ("parent", "namespace_element_sets"):
+                continue
+
+            # Do not update the id_short of SubmodelElementList children (see above)
+            if name == "id_short" and is_list_item:
                 continue
 
             # Skip methods
@@ -1683,7 +1694,9 @@ class HasSemantics(metaclass=abc.ABCMeta):
                         )
             set_add_list: List[NamespaceSet] = []
             for set_ in self.parent.namespace_element_sets:
-                if self in set_:
+                # Only sets indexed by semantic_id need to re-index this object. Removing and re-adding it anywhere
+                # else is unnecessary and would move it to the end of an OrderedNamespaceSet (SubmodelElementList).
+                if "semantic_id" in set_._backend and self in set_:
                     set_add_list.append(set_)
                     set_.discard(self)
             self._semantic_id = semantic_id
